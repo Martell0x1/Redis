@@ -13,12 +13,58 @@ Here you’ll find:
 -  **Redis Basics** — keys, strings, hashes, lists, sets, sorted sets  
 - **Performance Patterns** — caching, rate limiting, session storage  
 - **Advanced Features** — pub/sub, streams, queues (BullMQ)  
--  **Integration** — practical examples of using Redis in a Node.js backend  
+-  **Integration** — practical examples of using Redis in a laravel backend  
 
 Redis is widely used for **caching, real-time apps, leaderboards, pub/sub systems, and distributed architecture**.  
 This repo will grow with hands-on examples and study notes 
 
 ---
+
+# Redis data structure map
+```
+Redis
+│
+├── String
+│      "Hello"
+│
+├── Hash
+│      name -> Marwan
+│      age  -> 21
+│
+├── List
+│      Job1
+│      Job2
+│      Job3
+│
+├── Set
+│      PHP
+│      Laravel
+│      Redis
+│
+├── Sorted Set
+│      Alice -> 1500
+│      Bob   -> 1200
+│
+├── Stream
+│      Event1
+│      Event2
+│
+├── Bitmap
+├── Bitfield
+├── HyperLogLog
+├── Geospatial
+└── Redis Stack Types
+       ├── JSON
+       ├── Vector
+       ├── Time Series
+       ├── Bloom Filter
+       ├── Cuckoo Filter
+       ├── Count-Min Sketch
+       └── Top-K
+```
+
+---
+
 # Redis Basics
 ## Strings
 `name - 'marwan'`
@@ -46,6 +92,16 @@ This repo will grow with hands-on examples and study notes
 - `decr rating`
 - increase a number by x we use `incrby key number`
 - decrease a number by x we use `decrby key number`
+### Used for
+- Caching API responses
+- Sessions
+- JWT tokens
+- Verification codes
+- Counters
+- Serialized PHP objects
+- JSON
+---
+
 ## Sets
 `names -> {'marwan','marwan','peach'}` - members must be unique
 - to add a member in the set we use 'sadd key members'
@@ -56,6 +112,14 @@ This repo will grow with hands-on examples and study notes
 - `SUNION names allnames`
 - to check if an element is the set we use `sismember`
 - `SISMEMBER names link`
+### Used for
+- Tags
+- Roles
+- Online users
+- Permissions
+- Followers
+- Unique visitors
+---
 
 ## Lists
 `names -> {'marwan','marawan','mohamed'` - members could repeat
@@ -68,7 +132,13 @@ This repo will grow with hands-on examples and study notes
 - `LLEN` -> len of the list
 - `LRANGE orders 0 1` -> get the first to2 elements (we can go from end with negative)
 - `lpos orders sagat` -> get the position of the sagat member
-
+### Used for
+- Queues
+- Task processing
+- Notifications
+- Recent searches
+- Chat history
+---
 ## Hashes
 - multiple types
 - `HSET books:1 key:value`
@@ -80,5 +150,582 @@ This repo will grow with hands-on examples and study notes
 - `HVALS books:1` -> get all the values of books:1 hash
 - `HDEL books:1 author` -> delete the key author from books:1 hash
 - `DEL books:1` -> delete the entire hash
+### Used for
+- User profiles
+- Product information
+- Configuration
+- Metadata
 ---
+
+## Sorted Sets (Z-Sets)
+- every member has a score
+- `ZADD leaderboard 1400 alice`
+- `ZRANGE leaderboard 0 -1 WITHSCORES` - get all members with their scores
+- `ZREVRANGE leaderboard 0 9` - get top 10
+### Used for
+- Leaderboards
+- Ranking
+- Search suggestions
+- Priority queues
+- Scheduled jobs
+- Trending posts
+---
+
+## Stream
+- Streams are append-only logs.
+```
+Order Created
+
+↓
+
+Payment Received
+
+↓
+
+Item Packed
+
+↓
+
+Shipped
+
+↓
+
+Delivered
+```
+- Nothing is deleted automatically.
+- New events are appended.
+### Used for
+- Event sourcing
+- Messaging
+- Kafka-like systems
+- Audit logs
+- IoT devices
+---
+## Bitmap
+- Stores millions of true/false values efficiently.
+Instead of
+```
+User1 -> true
+User2 -> false
+User3 -> true
+```
+Redis stores
+```
+101001101101...
+```
+- `SETBIT login:2026-07-24 125 1` -> user 125 logedin today
+
+### Used for
+- Daily login tracking
+- Active users
+- Feature flags
+- Attendance
+---
+# Bitfield
+Stores multiple integers inside one string.
+Useful when memory matters.
+### Used for
+- Device registers
+- Packed counters
+- Game state
+- IoT
+---
+## HyperLogLog
+Suppose
+```
+1 billion visitors
+```
+You don't care exactly who visited.
+You only need
+```
+How many unique visitors?
+```
+Redis answers using only around 12 KB of memory.
+
+### Used for
+- Unique visitors
+- Analytics
+- Counting distinct IPs
+Example
+```
+PFADD visitors ip1 ip2 ip3
+
+PFCOUNT visitors
+```
+
+---
+## Geospatial
+Stores coordinates.
+
+```
+Restaurant A
+
+Latitude
+Longitude
+```
+Redis can answer
+```
+Show restaurants within 5 km.
+```
+### Used for
+
+- Nearby restaurants
+- Ride sharing
+- Delivery
+- Maps
+- Store locator
+
+Example
+
+```
+GEOADD stores 31.2001 29.9187 alex
+```
+---
+
+
 # Performance Patterns
+When people talk about **Redis performance patterns**, they mean **common ways of using Redis to make applications faster, more scalable, and more efficient**. They're not specific Redis features, but proven design patterns.
+
+# 1. Cache-Aside (Lazy Loading)
+**Most common pattern.**
+
+The application checks Redis first.
+
+If the data isn't there, it loads it from the database, stores it in Redis, and returns it.
+```
+Request
+    |
+    ▼
+Redis?
+    |
+ ┌──┴──┐
+ │ Hit │────────► Return data
+ └─────┘
+    │
+    ▼ Miss
+Database
+    │
+    ▼
+Save in Redis
+    │
+    ▼
+Return data
+```
+**Use when:**
+- Product pages
+- User profiles
+- Expensive queries
+---
+# 2. Write-Through Cache
+Whenever you write to the database, you also update Redis immediately.
+```
+Application
+     |
+     ▼
+Database
+     |
+     ▼
+Redis
+```
+### Pros
+- Cache always fresh.
+### Cons
+- Every write updates two systems.
+
+---
+# 3. Write-Behind (Write-Back)
+
+Application writes to Redis only.
+Redis writes to the database later.
+
+```
+Application
+      |
+      ▼
+Redis
+      |
+ (later)
+      ▼
+Database
+```
+Used when writes are extremely frequent.
+Examples:
+- Analytics
+- Counters
+- Gaming
+---
+# 4. Read-Through Cache
+
+Instead of your application managing cache misses, the cache layer automatically loads data from the database.
+
+```
+Application
+     |
+     ▼
+Redis
+     |
+ Database
+```
+
+Your application doesn't know whether the data came from Redis or the database.
+
+This pattern is common in some caching systems but isn't built into Redis itself; applications or libraries implement it.
+
+---
+# 5. Distributed Locking
+
+Prevent multiple processes from doing the same work.
+
+Example:
+
+Two workers receive:
+
+```
+Generate monthly report
+```
+
+Without locking:
+
+```
+Worker A
+Worker B
+
+↓
+
+Both generate it.
+```
+
+With Redis:
+
+```
+SET report-lock "locked" NX EX 30
+```
+
+Only one worker gets the lock.
+
+---
+# 6. Rate Limiting
+
+Count requests using Redis.
+
+```
+User
+
+↓
+
+Redis Counter
+
+↓
+
+1
+2
+3
+4
+5
+```
+
+After
+
+```
+100 requests
+```
+
+Reject.
+
+Laravel:
+
+```
+RateLimiter::attempt(...)
+```
+
+Internally Redis performs operations like:
+
+```
+INCR
+EXPIRE
+```
+
+---
+# 7. Session Store
+
+Instead of saving sessions on disk:
+
+```
+PHP
+
+↓
+
+Redis
+
+↓
+
+session:abc123
+```
+
+Benefits:
+
+- Fast
+- Shared between servers
+- Easy expiration
+
+---
+# 8. Queue Pattern
+
+Workers pull jobs from Redis.
+
+```
+Application
+
+↓
+
+Redis Queue
+
+↓
+
+Worker 1
+
+Worker 2
+
+Worker 3
+```
+
+Laravel:
+
+```
+SendEmailJob::dispatch();
+```
+
+Worker:
+
+```
+php artisan queue:work
+```
+---
+# 9. Pub/Sub
+
+Applications communicate through channels.
+
+Publisher:
+
+```
+publish
+
+↓
+
+Redis
+
+↓
+
+Subscribers
+```
+
+Useful for
+
+- Notifications
+- Chat
+- Live updates
+---
+# 10. Leaderboards
+
+Sorted Sets.
+
+```
+Alice  900
+Bob    700
+John   300
+```
+
+Get Top 10 instantly.
+
+---
+
+# 11. Counters
+
+Instead of SQL
+
+```
+UPDATE page_views
+SET count = count + 1
+```
+
+Use
+
+```
+INCR page_views
+```
+
+Redis handles millions of increments per second.
+
+Used for
+
+- Likes
+- Downloads
+- Views
+- Votes
+
+---
+
+# 12. Sliding Window
+
+Rate limiting over time.
+
+Instead of
+
+```
+100 requests/hour
+```
+
+Track timestamps in a sorted set.
+
+```
+Request
+
+↓
+
+Sorted Set
+
+↓
+
+timestamp
+timestamp
+timestamp
+```
+
+Delete entries older than one hour.
+
+---
+
+# 13. Delayed Queue
+
+Run work later.
+
+Store jobs in a sorted set.
+
+Score
+
+```
+Current Time + Delay
+```
+
+Worker checks:
+
+```
+score <= now
+```
+
+and executes the job.
+
+Used for
+
+- Reminder emails
+- Scheduled notifications
+- Retry logic
+
+---
+
+# 14. Caching Computed Results
+
+Instead of recalculating:
+
+```
+Sales Report
+
+↓
+
+5 seconds
+```
+
+Compute once.
+
+Store:
+
+```
+report:2026-07
+```
+
+Later:
+
+```
+GET report:2026-07
+```
+
+Returns instantly.
+
+---
+
+# 15. Deduplication
+
+Prevent duplicate work.
+
+Example:
+
+```
+Send Email
+
+↓
+
+Redis Set
+
+↓
+
+Already Sent?
+
+Yes
+
+↓
+
+Skip
+```
+
+---
+# Integration (Laravel)
+## Caching
+
+```php
+interface CacheServiceInterface
+{
+	public function get(array $keyData):mixed;
+	public function put(array $keyData , array $data , int $ttlseconds):void;
+		
+}
+```
+
+```php
+class CacheService implements CacheServiceInterface {
+    private const PREFIX = 'feature_name:';
+	// always consider adding a private function to generate the key from the given array data , let accountId , platform , username , kind all to be $keyData
+	
+	private function generateKey(int $accountId, string $platform, string $username, ?string $kind = null): string
+
+    {
+        $platform = $this->normalizePlatform($platform);
+        $username = $this->normalizeUsername($username);
+        $base = self::PREFIX."{$accountId}:{$platform}:{$username}";
+
+        if ($kind === null || trim($kind) === '') {
+            return $base;
+        }
+
+        return "{$base}:".$this->normalizeKind($kind);
+
+    }
+    
+    public function get(array $keyData){
+	    $result = Cache::get(
+		    $this->generateKey(...$keyData)
+	    );
+	    return is_array($result)? $result:null;
+    }
+    
+    public function put(array $keyData , array $data,int $ttl){
+	    try{
+		    Cache::put($this->generateKey(...$keyData),$data,$ttl);
+	    }
+	    catch(Throwable $e){
+		    Log::warning("Failed to cache data");
+	    }
+    }
+    
+    
+}
+```
