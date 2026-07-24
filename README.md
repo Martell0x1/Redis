@@ -134,6 +134,51 @@ Redis
 - `lpos orders sagat` -> get the position of the sagat member
 ### Used for
 - Queues
+	- a queue is a redis listImagine Redis contains
+
+```
+queues:emails
+
+----------------------------------------
+Job A
+Job B
+Job C
+----------------------------------------
+```
+
+Each item is one serialized Laravel Job.
+
+You can inspect one:
+
+```
+LRANGE queues:emails 0 -1
+```
+
+You'll get something like
+
+```
+{
+    "uuid":"...",
+    "displayName":"App\\Jobs\\SendEmailJob",
+    "job":"Illuminate\\Queue\\CallQueuedHandler@call",
+    "data":{
+        ...
+    }
+}
+```
+
+Laravel stores
+
+- class name
+- constructor parameters
+- attempts
+- timeout
+- uuid
+- queue name
+
+Everything needed to recreate the Job object.
+
+
 - Task processing
 - Notifications
 - Recent searches
