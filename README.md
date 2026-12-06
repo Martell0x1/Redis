@@ -183,6 +183,11 @@ Everything needed to recreate the Job object.
 - Notifications
 - Recent searches
 - Chat history
+```zsh
+flushdb # removes all keys in redis
+DEL key_name # remoes only the key name
+```
+
 ---
 ## Hashes
 - multiple types
@@ -517,6 +522,7 @@ Benefits:
 # 8. Queue Pattern
 
 Workers pull jobs from Redis.
+- datastructure used: Lists , ZSET ,hashes
 
 ```
 Application
@@ -774,3 +780,147 @@ class CacheService implements CacheServiceInterface {
     
 }
 ```
+---
+# **3. Common Redis Caching Usage Patterns**
+
+## **3.1 Cache-Aside (Lazy Loading)**
+
+Most popular pattern
+
+- The **application is responsible for managing the cache**.
+    
+- When a client requests data:
+    
+    1. The application checks Redis first.
+        
+    2. If the data exists (**Cache Hit**), Redis returns it immediately.
+        
+    3. If the data doesn't exist (**Cache Miss**), the application fetches it from the database.
+        
+    4. The application stores (backfills) the retrieved data in Redis for future requests.
+        
+    5. The application returns the data to the client.
+        
+    
+
+**When should you use it?**
+
+- Read-heavy applications.
+    
+- Data that doesn't change frequently.
+    
+- Product details, user profiles, and configuration settings.
+    
+- When you want full control over what gets cached and when.
+    
+
+**Important:** When updating the database, you should invalidate or update the corresponding Redis key. Otherwise, users might receive stale data.
+
+## **3.2 Read-Through Cache**
+
+- The **caching layer is responsible for loading missing data** from the database.
+    
+- The application always requests data through the cache.
+    
+- If the requested data exists, the cache returns it.
+    
+- If there is a cache miss, the caching layer fetches the data from the database, stores it in the cache, and returns it to the application.
+    
+
+**When should you use it?**
+
+- When you want to simplify application-level caching logic.
+    
+- When multiple services use the same caching abstraction.
+    
+- When your caching infrastructure supports automatic cache loading.
+    
+
+**Important Redis distinction:** Redis itself does NOT automatically implement read-through caching. You need an application-side caching library or a custom cache wrapper to implement this behavior.
+
+**Key difference from Cache-Aside:** Both use lazy loading, but the responsibility for handling cache misses differs:
+
+- Cache-Aside → Application loads missing data.
+    
+- Read-Through → Caching layer loads missing data.
+    
+
+## **3.3 Write-Through Cache**
+
+- The **caching layer is responsible for handling writes**.
+    
+- The application sends the updated data to the caching layer.
+    
+- The caching layer:
+    
+    1. Writes the data to the database synchronously.
+        
+    2. Updates the cached data in Redis.
+        
+    3. Returns a success response to the application only after the required writes succeed.
+        
+    
+
+**When should you use it?**
+
+- When cached data must be updated immediately after writes.
+    
+- When read-after-write consistency is important.
+    
+- User profiles, account settings, and frequently accessed configuration.
+    
+
+**Disadvantages:**
+
+- Every write involves both the cache and the database.
+    
+- Higher write latency because the application waits for the database operation.
+    
+- Partial failures can cause inconsistencies if one write succeeds and the other fails.
+    
+- Requires failure-handling and retry mechanisms.
+    
+
+## **3.4 Write-Behind (Write-Back) Cache**
+
+- The **caching layer handles writes and persists them to the database asynchronously**.
+    
+- The application sends the updated data to the caching layer.
+    
+- The caching layer:
+    
+    1. Writes the data into Redis (or its internal write queue).
+        
+    2. Immediately acknowledges the write to the application.
+        
+    3. Asynchronously batches and persists the changes to the database later.
+        
+    
+
+**When should you use it?**
+
+- Write-heavy applications with high write throughput.
+    
+- When reducing database write load is important.
+    
+- When eventual consistency is acceptable.
+    
+- Analytics, counters, metrics aggregation, and high-volume event processing.
+    
+
+**Disadvantages:**
+
+- The database might temporarily contain outdated data.
+    
+- If cached writes are lost before persistence, data can be lost.
+    
+- Requires reliable background processing, retries, and recovery mechanisms.
+    
+- More complicated consistency and failure management.
+    
+
+**Important:** Write-behind introduces a durability risk. Redis should not be treated as a reliable write queue by itself unless its persistence and recovery guarantees meet your requirements. For critical data, use a durable queue or log, such as Kafka.
+
+## **Visual comparison of the four patterns**
+
+![Is your caching strategy holding you back?](https://images.openai.com/static-rsc-4/_gZQo8Gcw8ssjzcMeVo_7jUdGr77gA3OVHWPBFRHZg6_R2EvqeE7LIANNQw0EpGws9Fi3pqnkmUX7-F37Vazjk1RSdmoSZnqHMuJqgQGTyrmIc61a94EdfGuleDRhjtskqEHMLwj9rWZ-mIIrP_ukdbkcn0VVx3dPjEcbDn-eTc?purpose=inline)
